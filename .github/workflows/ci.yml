@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -23,6 +27,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v7
       - name: Set up Python
+        id: python
         uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
@@ -32,23 +37,15 @@ jobs:
         run: python -m unittest -v test_folder_auditor
       - name: Run synthetic end-to-end demo
         run: python examples/demo.py
-
-  package:
-    name: Package install check
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v7
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
+      # Reuse the same OS and Python as the old package job, even when its tests fail.
       - name: Build sdist and wheel
+        id: build-package
+        if: ${{ !cancelled() && steps.python.outcome == 'success' && matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13' }}
         run: |
           python -m pip install --upgrade build
           python -m build
       - name: Install wheel and run the command
+        if: ${{ !cancelled() && steps.build-package.outcome == 'success' && matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13' }}
         run: |
           python -m pip install dist/*.whl
           cd "$RUNNER_TEMP"
